@@ -10,38 +10,45 @@ const alfatiha = [
   "صِرَٰطَ ٱلَّذِينَ أَنۡعَمۡتَ عَلَيۡهِمۡ غَيۡرِ ٱلۡمَغۡضُوبِ عَلَيۡهِمۡ وَلَا ٱلضَّآلِّينَ",
 ];
 
+// Ganti dengan API KEY kamu
 const API_KEY = "key_dGWr9YYP2u4Hjl7U8aldN";
 
-function App() {
-  const [data, setData] = useState({ chapterIndex: 1, verseIndex: 1, wordIndex: 1 });
-  const [mistakes, setMistakes] = useState([]);
+export default function QrcExample() {
+  const [data, setData] = useState({
+    verseIndex: 1,
+    wordIndex: 1,
+  });
   const [wrongWords, setWrongWords] = useState([]);
   const [isRecording, setIsRecording] = useState(false);
-  const [showResult, setShowResult] = useState(false);
 
   const connection = useRef(null);
   const mediaRecorderRef = useRef(null);
 
   useEffect(() => {
     const socket = new WebSocket(`wss://api.qurani.ai?api_key=${API_KEY}`);
-    
+
+    socket.onopen = () => console.log("Connected to AI Server");
+
     socket.onmessage = (event) => {
       try {
         const response = JSON.parse(event.data);
+        console.log("Response AI:", response);
+
         if (response.event === "check_tilawa") {
+          // Update posisi bacaan
           setData({
-            chapterIndex: 1,
             verseIndex: response.verse_index || 1,
             wordIndex: response.word_index || 1,
           });
-          if (response.tajweed_mistakes) {
-            setMistakes((prev) => [...prev, ...response.tajweed_mistakes]);
-            const newWrongs = response.tajweed_mistakes.map((m) => `${m.verse}-${m.word}`);
+
+          // Simpan kata yang salah tajwid agar jadi MERAH
+          if (response.tajweed_mistakes && response.tajweed_mistakes.length > 0) {
+            const newWrongs = response.tajweed_mistakes.map(m => `${m.verse}-${m.word}`);
             setWrongWords((prev) => [...new Set([...prev, ...newWrongs])]);
           }
         }
-      } catch (err) { 
-        console.error("Error parsing AI response:", err); 
+      } catch (err) {
+        console.error("Parse error:", err);
       }
     };
 
@@ -50,126 +57,91 @@ function App() {
   }, []);
 
   const startSession = () => {
-    const payload = { 
-      method: "StartTilawaSession", 
-      chapter_index: 1, 
-      verse_index: 1, 
-      word_index: 1, 
-      hafz_level: 1, 
-      tajweed_level: 3 
+    const payload = {
+      method: "StartTilawaSession",
+      chapter_index: 1,
+      verse_index: 1,
+      word_index: 1,
+      hafz_level: 1,
+      tajweed_level: 3,
     };
     connection.current?.send(JSON.stringify(payload));
-    setMistakes([]);
-    setWrongWords([]);
-    setShowResult(false);
-    setData({ chapterIndex: 1, verseIndex: 1, wordIndex: 1 });
+    setWrongWords([]); // Reset kesalahan saat mulai baru
+    setData({ verseIndex: 1, wordIndex: 1 });
+    console.log("Session Started");
   };
 
   const startRecording = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mediaRecorder = new MediaRecorder(stream);
-      mediaRecorderRef.current = mediaRecorder;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mediaRecorder = new MediaRecorder(stream);
+    mediaRecorderRef.current = mediaRecorder;
 
-      mediaRecorder.ondataavailable = async (event) => {
-        if (event.data.size > 0 && connection.current?.readyState === WebSocket.OPEN) {
-          const buffer = await event.data.arrayBuffer();
-          connection.current.send(buffer);
-        }
-      };
+    mediaRecorder.ondataavailable = async (event) => {
+      if (event.data.size > 0 && connection.current?.readyState === WebSocket.OPEN) {
+        const buffer = await event.data.arrayBuffer();
+        connection.current.send(buffer);
+      }
+    };
 
-      mediaRecorder.start(100);
-      setIsRecording(true);
-      setShowResult(false);
-    } catch (err) {
-      alert("Gagal mengakses microphone. Pastikan izin sudah diberikan.");
-    }
+    mediaRecorder.start(200); // Kirim potongan suara setiap 200ms
+    setIsRecording(true);
   };
 
   const stopRecording = () => {
     mediaRecorderRef.current?.stop();
+    mediaRecorderRef.current?.stream.getTracks().forEach(track => track.stop());
     setIsRecording(false);
-    // Tampilkan hasil akhir setelah berhenti
-    setShowResult(true);
   };
 
   return (
-    <div style={{ padding: "40px", textAlign: "center", fontFamily: 'Arial, sans-serif' }}>
-      <h1>🎙️ QRC Web Reviewer</h1>
-      
+    <div style={{ padding: "40px", textAlign: "center", direction: "ltr" }}>
       <div style={{ marginBottom: "20px" }}>
-        <button onClick={startSession} style={btnStyle("#3b82f6")}>1. Setup Session</button>
+        <button onClick={startSession} style={btnStyle("#3b82f6")}>1. Start Session</button>
         <button 
           onClick={isRecording ? stopRecording : startRecording} 
           style={btnStyle(isRecording ? "#ef4444" : "#10b981")}
         >
-          {isRecording ? "⏹️ Stop & Review" : "🎤 2. Start Reciting"}
+          {isRecording ? "Stop Recording" : "2. Start Recording"}
         </button>
       </div>
 
-      <div style={{ 
-        direction: "rtl", 
-        backgroundColor: "#f9fafb", 
-        padding: "30px", 
-        borderRadius: "15px",
-        boxShadow: "0 4px 6px -1px rgba(0,0,0,0.1)"
-      }}>
+      <div dir="rtl" style={{ backgroundColor: "#f3f4f6", padding: "30px", borderRadius: "10px" }}>
         {alfatiha.map((verse, i) => (
-          <p key={i} style={{ fontSize: "32px", lineHeight: "60px", margin: "10px 0" }}>
-            {verse.split(" ").map((word, j) => {
-              const vNum = i + 1;
-              const wNum = j + 1;
-              const isWrong = wrongWords.includes(`${vNum}-${wNum}`);
-              const isPassed = data.verseIndex > vNum || (data.verseIndex === vNum && data.wordIndex > wNum);
-              
-              let color = "#374151"; // Default Gray
-              if (isWrong) color = "#ef4444"; // Red for mistake
-              else if (isPassed) color = "#10b981"; // Green for correct
+          <React.Fragment key={i}>
+            <span style={{ fontSize: "30px", lineHeight: "60px" }}>
+              {verse.split(" ").map((word, j) => {
+                const vNum = i + 1;
+                const wNum = j + 1;
+                
+                // Logika Warna
+                const isWrong = wrongWords.includes(`${vNum}-${wNum}`);
+                const isPassed = data.verseIndex > vNum || (data.verseIndex === vNum && data.wordIndex > wNum);
 
-              return (
-                <span key={j} style={{ color, transition: 'color 0.3s', marginLeft: "8px" }}>
-                  {word}
-                </span>
-              );
-            })}
-            <span style={{ fontSize: "16px", color: "#9ca3af", marginRight: "10px" }}>({i + 1})</span>
-          </p>
+                let color = "#374151"; // Default Abu-abu
+                if (isWrong) color = "#ef4444"; // Salah: Merah
+                else if (isPassed) color = "#10b981"; // Benar: Hijau
+
+                return (
+                  <span key={j} style={{ color, transition: "color 0.3s", marginLeft: "8px" }}>
+                    {word}
+                  </span>
+                );
+              })}
+            </span>
+            <span style={{ 
+               display: "inline-block", 
+               width: "30px", height: "30px", 
+               border: "1px solid #ccc", 
+               borderRadius: "50%", 
+               lineHeight: "30px", 
+               fontSize: "12px", 
+               margin: "0 10px" 
+            }}>
+              {i + 1}
+            </span>
+          </React.Fragment>
         ))}
       </div>
-
-      {/* --- HASIL AKHIR --- */}
-      {showResult && (
-        <div style={{ 
-          marginTop: "30px", 
-          padding: "20px", 
-          backgroundColor: mistakes.length > 0 ? "#fef2f2" : "#f0fdf4",
-          borderRadius: "10px",
-          border: `1px solid ${mistakes.length > 0 ? "#fecaca" : "#bbf7d0"}`,
-          textAlign: "left"
-        }}>
-          <h2 style={{ margin: "0 0 10px 0" }}>
-            {mistakes.length > 0 ? "⚠️ Catatan Koreksi" : "✅ MasyaAllah, Sempurna!"}
-          </h2>
-          <p>Total kesalahan terdeteksi: <strong>{mistakes.length}</strong></p>
-          
-          {mistakes.length > 0 && (
-            <ul style={{ paddingLeft: "20px" }}>
-              {mistakes.map((m, idx) => (
-                <li key={idx} style={{ marginBottom: "8px", color: "#b91c1c" }}>
-                  <strong>Ayat {m.verse}:</strong> {m.message} 
-                  <span style={{ fontSize: "0.85em", color: "#6b7280" }}> (Mirip suara: "{m.speachLike}")</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <button 
-            onClick={() => setShowResult(false)} 
-            style={{ marginTop: "10px", padding: "5px 15px", cursor: "pointer" }}
-          >
-            Tutup
-          </button>
-        </div>
-      )}
     </div>
   );
 }
@@ -177,13 +149,10 @@ function App() {
 const btnStyle = (bg) => ({
   backgroundColor: bg,
   color: "white",
-  padding: "12px 20px",
-  margin: "0 10px",
+  padding: "10px 20px",
+  margin: "5px",
   border: "none",
-  borderRadius: "8px",
+  borderRadius: "5px",
   cursor: "pointer",
-  fontSize: "16px",
   fontWeight: "bold"
 });
-
-export default App;
